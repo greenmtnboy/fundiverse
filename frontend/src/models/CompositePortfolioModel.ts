@@ -2,6 +2,7 @@ import PortfolioElementModel from "./PortfolioElementModel";
 import CashModel from "./CashModel";
 import SubPortfolioModel from "./SubPortfolioModel";
 import TargetPortfolioModel from "./TargetPortfolioModel";
+import { elementsBySymbol } from "../helpers/indexSymbols";
 import { reactive } from "vue";
 
 export default class CompositePortfolioModel {
@@ -126,10 +127,7 @@ export default class CompositePortfolioModel {
     if (!index) {
       return [];
     }
-    const indexTickers = index.holdings.reduce(
-      (set, holding) => set.add(holding.ticker),
-      new Set(),
-    );
+    const indexTickers = elementsBySymbol(index.holdings);
     return Number(
       this.holdings
         .filter((element) => indexTickers.has(element.ticker))

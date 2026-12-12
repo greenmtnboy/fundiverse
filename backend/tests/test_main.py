@@ -85,3 +85,23 @@ def test_index_to_processed_index(test_client: TestClient):
         if x.ticker == "TSLA":
             raise SyntaxError("TSLA should be excluded")
             assert x.weight == 0
+
+
+def test_indexes_full_flags_deprecated(test_client: TestClient):
+    response = test_client.get("/indexes_full")
+    assert response.status_code == 200
+    body = response.json()
+    deprecated = set(body["deprecated"])
+    # lost their source when CRSP stopped publishing, or were renamed years ago
+    assert {"large_growth", "small_value", "core_cap", "crsp_iss_large_esg", "health_care"} <= deprecated
+    supported = {"total_market", "large_cap", "healthcare", "eu_index", "world", "world_ex_us", "blank"}
+    assert supported.isdisjoint(deprecated)
+    # still shipped, so portfolios already built on one keep working
+    assert (deprecated | supported) <= set(body["loaded"])
+
+
+def test_index_listings_reach_the_client(test_client: TestClient):
+    """GOOG is a listing of GOOGL, and the UI needs that to count it as held."""
+    holdings = test_client.get("/indexes_full").json()["loaded"]["total_market"]["holdings"]
+    alphabet = next(x for x in holdings if "GOOG" in [x["ticker"], *x["listings"]])
+    assert {"GOOG", "GOOGL"} == {alphabet["ticker"], *alphabet["listings"]}

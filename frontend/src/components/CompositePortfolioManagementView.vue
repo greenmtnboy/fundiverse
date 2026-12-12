@@ -108,8 +108,20 @@
               variant="solo"
               label="Target Portfolio"
               :disabled="compareLoading"
+              data-testid="target-index-select"
             ></v-autocomplete>
           </v-card-title>
+          <v-alert
+            v-if="deprecatedAsOf"
+            type="warning"
+            density="compact"
+            class="mx-4"
+            data-testid="deprecated-index-alert"
+          >
+            {{ selectedIndex }} is deprecated. Its stocks and weights were last
+            updated {{ deprecatedAsOf }} and won't be updated again. Pick another
+            index to keep up with the market.
+          </v-alert>
           <v-card-actions>
             <span>
             <TailorComponent :portfolioName="portfolioName" />
@@ -202,6 +214,7 @@ import CompositePortfolioModel from "/src/models/CompositePortfolioModel";
 import instance from "../api/instance";
 import exceptions from "../api/exceptions";
 import debounce from "../helpers/debounce";
+import { elementsBySymbol } from "../helpers/indexSymbols";
 
 import { mapActions, mapGetters } from "vuex";
 
@@ -247,6 +260,7 @@ export default {
       "compositePortfolios",
       "portfolioCustomizations",
       "indexNames",
+      "deprecatedIndexes",
       "getCustomizationByName",
       "getTargetPortfolioByName",
     ]),
@@ -257,7 +271,18 @@ export default {
       return this.$route.params;
     },
     indexKeys() {
-      return this.indexNames;
+      // deprecated indexes stay selectable, below the ones still updated
+      const isDeprecated = (name) => this.deprecatedIndexes.has(name);
+      return [
+        ...this.indexNames.filter((name) => !isDeprecated(name)),
+        ...this.indexNames.filter(isDeprecated),
+      ].map((name) => ({
+        title: isDeprecated(name) ? `${name} (deprecated)` : name,
+        value: name,
+      }));
+    },
+    deprecatedAsOf() {
+      return this.deprecatedIndexes.get(this.selectedIndex);
     },
     subPortfolioKeys() {
       const keys = [...this.portfolio.keys];
@@ -425,12 +450,27 @@ export default {
     updatedPortfolioWithTargets() {
       // update our existing portfolio with targets
       let newHoldings: Array<PortfolioElementModel> = [];
+      const targets = elementsBySymbol<TargetPortfolioElementModel>(
+        this.targetPortfolio.holdings,
+      );
+      // a company held under several symbols (GOOG and GOOGL) has one target,
+      // which its holdings split in proportion to their value
+      const held = new Map();
+      const count = new Map();
       this.portfolio.holdings.forEach((element) => {
-        const targetElement = this.targetPortfolio.holdings.find(
-          (target) => target.ticker === element.ticker,
-        );
+        const target = targets.get(element.ticker);
+        const value = Number(element.value.value) || 0;
+        held.set(target, (held.get(target) || 0) + value);
+        count.set(target, (count.get(target) || 0) + 1);
+      });
+      this.portfolio.holdings.forEach((element) => {
+        const targetElement = targets.get(element.ticker);
         if (targetElement) {
-          element.targetWeight = parseFloat(targetElement.weight);
+          const total = held.get(targetElement);
+          const share = total
+            ? (Number(element.value.value) || 0) / total
+            : 1 / count.get(targetElement);
+          element.targetWeight = Number(targetElement.weight) * share;
         }
         else {
           element.targetWeight = 0;

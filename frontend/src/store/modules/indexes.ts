@@ -31,6 +31,12 @@ const state = {
 const getters = {
   indexes: (state) => state.indexes,
   indexNames: (state) => state.indexes.map((item) => item.name).sort(),
+  deprecatedIndexes: (state) =>
+    new Map(
+      state.indexes
+        .filter((item) => item.deprecated)
+        .map((item) => [item.name, item.source_date]),
+    ),
 };
 
 // const helpers = {
@@ -55,6 +61,7 @@ const actions = {
     }
     await instance.get("indexes_full").then((response) => {
       const keys = Object.keys(response.data.loaded);
+      const deprecated = new Set(response.data.deprecated);
       const indexes: Array<TargetPortfolioModel> = [];
       for (const key of keys) {
         const element = response.data.loaded[key];
@@ -65,6 +72,7 @@ const actions = {
           holdings: portfolioHoldings,
           source_date: element.source_date,
           name: key,
+          deprecated: deprecated.has(key),
         });
         indexes.push(targetPortfolio);
       }

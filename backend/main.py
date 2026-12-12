@@ -1126,11 +1126,34 @@ async def list_indexes():
     return sorted(INDEXES.keys, reverse=True)
 
 
+#: the library rebuilds its supported indexes weekly, all together; one this far
+#: behind the total market has lost its source and is a frozen snapshot
+DEPRECATED_INDEX_AGE = timedelta(days=60)
+
+
+def deprecated_indexes() -> list[str]:
+    """Indexes the library still ships but no longer updates."""
+    current = INDEXES["total_market"].source_date
+    if not current:
+        return []
+    return sorted(
+        key
+        for key in INDEXES.keys
+        if (as_of := INDEXES[key].source_date) and current - as_of > DEPRECATED_INDEX_AGE
+    )
+
+
+class IndexesOutput(BaseModel):
+    loaded: dict[str, IdealPortfolio]
+    deprecated: list[str]
+
+
 @router.get("/indexes_full")
-async def list_indexes_full():
-    # ensure we loaded
-    _ = [INDEXES[x] for x in INDEXES.keys]
-    return INDEXES
+async def list_indexes_full() -> IndexesOutput:
+    return IndexesOutput(
+        loaded={key: INDEXES[key] for key in INDEXES.keys},
+        deprecated=deprecated_indexes(),
+    )
 
 
 @router.get("/stock_lists")
