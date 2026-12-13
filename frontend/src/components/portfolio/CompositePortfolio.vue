@@ -41,6 +41,8 @@
         <p v-if="selectedIndex">
           Based on index
           <span class="font-weight-black" :style="{ color: 'purple' }">{{ selectedIndex }}</span>
+          <v-chip v-if="deprecatedIndexes.has(selectedIndex)" color="warning" size="small" class="ml-1"
+            data-testid="deprecated-index-chip">deprecated, last updated {{ deprecatedIndexes.get(selectedIndex) }}</v-chip>
           with {{ customizationCount }} customizations.
         </p>
         <p v-else :style="{ color: 'orange' }">
@@ -151,6 +153,7 @@ import UploadOrders from "../purchase/UploadOrders.vue";
 import ConfirmationButton from "../generic/ConfirmationButton.vue";
 import ExportDatabaseButton from "./ExportDatabaseButton.vue";
 import instance from "../../api/instance";
+import { elementSymbols, elementsBySymbol } from "../../helpers/indexSymbols";
 import { mapActions, mapGetters } from "vuex";
 export default {
   name: "CompositePortfolioView",
@@ -176,7 +179,7 @@ export default {
     };
   },
   computed: {
-    ...mapGetters(["portfolioCustomizations", "indexes"]),
+    ...mapGetters(["portfolioCustomizations", "indexes", "deprecatedIndexes"]),
     degradedProviders() {
       return this.portfolio.components
         .filter((component) => component.isUnusable)
@@ -242,10 +245,7 @@ export default {
       if (!index) {
         return [];
       }
-      const indexTickers = index.holdings.reduce(
-        (set, holding) => set.add(holding.ticker),
-        new Set(),
-      );
+      const indexTickers = elementsBySymbol(index.holdings);
       return this.portfolio.holdings.filter((element) =>
         indexTickers.has(element.ticker),
       );
@@ -311,7 +311,11 @@ export default {
       }
       return this.targetHoldings.reduce((total, target) => {
         const targetValue = Number(target.weight) * this.portfolio.target_size;
-        return total + Math.max(0, targetValue - (held.get(target.ticker) || 0));
+        const heldValue = elementSymbols(target).reduce(
+          (sum, symbol) => sum + (held.get(symbol) || 0),
+          0,
+        );
+        return total + Math.max(0, targetValue - heldValue);
       }, 0);
     },
     targetCompletePercent() {
