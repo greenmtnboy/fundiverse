@@ -113,6 +113,44 @@ def test_whole_share_brokers_get_whole_shares(test_client, config):  # noqa: F81
     assert [x["qty"] for x in result["to_buy"]] == [2]
 
 
+def listed_fractions_only(fake, otc="RHHBY"):
+    """Robinhood's rule: part shares of listed names, whole shares of OTC ones."""
+    fake.supports_fractional = lambda ticker, order_type=None: ticker != otc
+
+
+def test_otc_sells_are_whole_shares_where_fractions_are_refused(test_client, config):  # noqa: F811
+    fake = seller(
+        config, ProviderType.ROBINHOOD, [position("RHHBY", "2.5", 125), position("MC", "2.5", 125)]
+    )
+    listed_fractions_only(fake)
+
+    result = plan(
+        test_client, [{"ticker": x, "side": "SELL", "shares": 2.5} for x in ("RHHBY", "MC")]
+    )
+
+    assert {x["ticker"]: x["qty"] for x in result["to_buy"]} == {"RHHBY": 2, "MC": 2.5}
+
+
+def test_otc_buys_are_whole_shares_where_fractions_are_refused(test_client, config):  # noqa: F811
+    listed_fractions_only(seller(config, ProviderType.ROBINHOOD, []))
+    rows = [("RHHBY", 2.5), ("RHHBY", 0.5), ("RHHBY", 3), ("MC", 2.5)]
+
+    result = plan(
+        test_client,
+        [{"ticker": t, "side": "BUY", "shares": n, "broker": "robinhood"} for t, n in rows],
+    )
+
+    assert [(x["ticker"], x["qty"]) for x in result["to_buy"]] == [
+        ("RHHBY", 2),
+        ("RHHBY", 3),
+        ("MC", 2.5),
+    ]
+    assert ["2 of 2.5" in x["reason"] or "0 of 0.5" in x["reason"] for x in result["rejected"]] == [
+        True,
+        True,
+    ]
+
+
 def test_sell_of_something_not_held_is_rejected(test_client, config):  # noqa: F811
     seller(config, ProviderType.ALPACA, [])
 

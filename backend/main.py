@@ -1385,7 +1385,10 @@ def _plan_uploaded_sell(
     for provider, holding in positions:
         available = holding.units - claimed[(provider, order.ticker)]
         take = min(wanted, available)
-        if not IN_APP_CONFIG.provider_cache[provider].SUPPORTS_FRACTIONAL_SHARES:
+        # some brokers, such as Robinhood for OTC names, refuse part shares of a symbol
+        if not IN_APP_CONFIG.provider_cache[provider].supports_fractional(
+            order.ticker, OrderType.SELL
+        ):
             take = Decimal(int(take))
         take = take.quantize(SELL_SHARE_INCREMENT, rounding=ROUND_DOWN)
         if take <= 0:
@@ -1432,12 +1435,25 @@ def _plan_uploaded_buy(order: UploadedOrder) -> tuple[list[OrderItem], str | Non
         return [], "A price needs a share count."
     if order.price and not IN_APP_CONFIG.provider_cache[order.broker].SUPPORTS_LIMIT_ORDERS:
         return [], f"{order.broker.value} can't place orders at a given price."
+    shares = order.shares
+    problem = None
+    if shares and not IN_APP_CONFIG.provider_cache[order.broker].supports_fractional(
+        order.ticker, OrderType.BUY
+    ):
+        shares = int(shares)
+        if shares != order.shares:
+            problem = (
+                f"{order.broker.value} only takes whole shares of {order.ticker}, "
+                f"so {shares} of {order.shares:g} will be bought."
+            )
+        if not shares:
+            return [], problem
     return [
         OrderItem(
             ticker=order.ticker,
             order_type=OrderType.BUY,
             value=Money(value=order.value) if order.value and not order.shares else None,
-            qty=order.shares,
+            qty=shares,
             price=Money(value=order.price) if order.price else None,
             provider=order.broker,
             status=OrderStatus.REQUESTED,
@@ -1445,7 +1461,7 @@ def _plan_uploaded_buy(order: UploadedOrder) -> tuple[list[OrderItem], str | Non
             limit_price=Money(value=order.price) if order.price else None,
             estimated_fee=_order_fee(order.broker, order.ticker),
         )
-    ], None
+    ], problem
 
 
 @router.post("/plan_uploaded_orders")
