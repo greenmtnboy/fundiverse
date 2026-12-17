@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 from py_portfolio_index.enums import ProviderType
+from py_portfolio_index.exceptions import PartialOrderError
 from py_portfolio_index.models import Money, RealPortfolioElement
 from test_partial_auth import config, holding, login, order_payload  # noqa: F401
 
@@ -266,3 +267,15 @@ def test_otc_order_shows_the_broker_fee(test_client, config):  # noqa: F811
     fees = {x["ticker"]: x["estimated_fee"] for x in result["to_buy"]}
     assert float(fees["TCEHY"]["value"]) == pytest.approx(6.95)
     assert fees["TSM"] is None
+
+
+def test_a_partly_placed_sell_is_placed_and_cannot_be_repeated(test_client, config):  # noqa: F811
+    fake = seller(config, ProviderType.WEBULL, [position("MC", "2.5", 125)])
+    planned = plan(test_client, [{"ticker": "MC", "side": "SELL", "shares": 2.5}], ["webull"])
+    fake._fail_with = PartialOrderError("Placed a sell of 2 MC, but the remaining 0.5 failed")
+
+    first = place(test_client, planned, ["webull"])
+    second = place(test_client, planned, ["webull"])
+
+    assert (first[0]["status"], first[0]["message"]) == ("placed", str(fake._fail_with))
+    assert second[0]["status"] == "failed"
