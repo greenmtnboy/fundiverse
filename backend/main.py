@@ -60,6 +60,7 @@ from py_portfolio_index.exceptions import (
     ConfigurationError,
     ExtraAuthenticationStepException,
     OrderError,
+    PartialOrderError,
 )
 from py_portfolio_index.models import (
     CompositePortfolio,
@@ -1568,6 +1569,13 @@ def place_orders(
             output.append(order)
             if held:
                 # until the next refresh, so resubmitting can't sell these again
+                held.units -= Decimal(str(order.qty))
+        except PartialOrderError as e:
+            # not a failure: placing it again would double up on what went through
+            order.status = OrderStatus.PLACED
+            order.message = str(e)
+            output.append(order)
+            if held:
                 held.units -= Decimal(str(order.qty))
         except OrderError as e:
             order.status = OrderStatus.FAILED
